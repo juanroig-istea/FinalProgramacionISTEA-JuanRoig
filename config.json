@@ -1,0 +1,9 @@
+{
+    "umbrales": {
+        "cpu": 80,
+        "memoria": 85,
+        "disco": 90
+    },
+    "intervalo_segundos": 5,
+    "archivo_historial": "historial.csv"
+}

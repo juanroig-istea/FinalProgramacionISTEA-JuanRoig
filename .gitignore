@@ -1,0 +1,10 @@
+# Entorno virtual (cada persona crea el suyo con requirements.txt)
+venv/
+.venv/
+
+# Archivos generados por Python
+__pycache__/
+*.pyc
+
+# Datos generados al usar el programa
+historial.csv
