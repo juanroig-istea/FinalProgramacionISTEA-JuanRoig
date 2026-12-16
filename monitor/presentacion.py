@@ -1,8 +1,11 @@
 """Presentación en consola usando la librería externa rich."""
 
 from rich.console import Group
+from rich.markup import escape
 from rich.panel import Panel
 from rich.table import Table
+
+from monitor import alertas
 
 ETIQUETAS = {
     "cpu": "CPU",
@@ -10,11 +13,15 @@ ETIQUETAS = {
     "disco": "Disco",
 }
 
-PORCENTAJE_ADVERTENCIA = 0.8  # Amarillo al llegar al 80 % del umbral.
+COLORES_POR_NIVEL = {
+    alertas.NIVEL_NORMAL: "green",
+    alertas.NIVEL_ADVERTENCIA: "yellow",
+    alertas.NIVEL_ALERTA: "red",
+}
 
 
 def color_segun_uso(valor: float, umbral: float) -> str:
-    """Elige el color para mostrar un porcentaje de uso.
+    """Elige el color de rich para mostrar un porcentaje de uso.
 
     Args:
         valor (float): Porcentaje de uso medido.
@@ -24,11 +31,7 @@ def color_segun_uso(valor: float, umbral: float) -> str:
         str: "red" si supera el umbral, "yellow" si está cerca y
         "green" si está en un nivel normal.
     """
-    if valor >= umbral:
-        return "red"
-    if valor >= umbral * PORCENTAJE_ADVERTENCIA:
-        return "yellow"
-    return "green"
+    return COLORES_POR_NIVEL[alertas.clasificar_uso(valor, umbral)]
 
 
 def crear_tabla_metricas(metricas: dict, umbrales: dict) -> Table:
@@ -87,6 +90,29 @@ def crear_vista_completa(metricas: dict, umbrales: dict,
     """
     return Group(crear_tabla_metricas(metricas, umbrales),
                  crear_panel_alertas(alertas))
+
+
+def crear_tabla_procesos(procesos: list[dict]) -> Table:
+    """Arma la tabla con los procesos que más memoria usan.
+
+    Args:
+        procesos (list[dict]): Resultado de
+            metricas.obtener_procesos_principales().
+
+    Returns:
+        rich.table.Table: Tabla con nombre, PID y memoria de cada proceso.
+    """
+    tabla = Table(title="Procesos que más memoria RAM usan")
+    tabla.add_column("#", justify="right")
+    tabla.add_column("Proceso", style="bold")
+    tabla.add_column("PID", justify="right")
+    tabla.add_column("Memoria", justify="right")
+    tabla.add_column("% RAM", justify="right")
+    for posicion, proceso in enumerate(procesos, start=1):
+        tabla.add_row(str(posicion), escape(proceso["nombre"]),
+                      str(proceso["pid"]), f"{proceso['memoria_mb']} MB",
+                      f"{proceso['memoria']} %")
+    return tabla
 
 
 def crear_tabla_resumen(resumen: dict) -> Table:
