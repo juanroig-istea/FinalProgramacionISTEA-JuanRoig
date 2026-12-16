@@ -1,8 +1,9 @@
-"""Monitor de Recursos del Sistema.
+"""Monitor de Recursos del Sistema (versión de consola).
 
-Punto de entrada del programa. Muestra un menú en consola que permite
-ver el estado actual del equipo, monitorearlo de forma continua
-guardando un historial en CSV, y consultar un resumen de ese historial.
+Muestra un menú en consola que permite ver el estado actual del equipo,
+monitorearlo de forma continua guardando un historial en CSV, consultar
+un resumen de ese historial, ver los procesos que más memoria usan y
+exportar un reporte de texto.
 
 Uso:
     python main.py
@@ -15,13 +16,10 @@ from rich.console import Console
 from rich.live import Live
 from rich.prompt import Prompt
 
-from monitor import alertas, almacenamiento, metricas, presentacion
+from monitor import alertas, almacenamiento, metricas, presentacion, reportes
 
-# Las rutas se arman desde la carpeta de este archivo para que el programa
-# funcione igual sin importar desde qué carpeta se lo ejecute.
-CARPETA_PROYECTO = os.path.dirname(os.path.abspath(__file__))
-RUTA_CONFIGURACION = os.path.join(CARPETA_PROYECTO, "config.json")
-OPCIONES_MENU = ["1", "2", "3", "4"]
+OPCION_SALIR = "6"
+OPCIONES_MENU = ["1", "2", "3", "4", "5", OPCION_SALIR]
 
 consola = Console()
 
@@ -43,7 +41,9 @@ def mostrar_menu() -> str:
     consola.print("1. Ver estado actual")
     consola.print("2. Monitoreo continuo (guarda historial)")
     consola.print("3. Ver resumen del historial")
-    consola.print("4. Salir")
+    consola.print("4. Ver procesos que más memoria usan")
+    consola.print("5. Exportar reporte")
+    consola.print("6. Salir")
     return PromptEnEspanol.ask("Elegí una opción", choices=OPCIONES_MENU)
 
 
@@ -116,25 +116,60 @@ def ver_resumen(configuracion: dict) -> None:
     consola.print(presentacion.crear_tabla_resumen(resumen))
 
 
+def ver_procesos(configuracion: dict) -> None:
+    """Muestra los procesos que más memoria RAM están usando.
+
+    Args:
+        configuracion (dict): No se usa; se recibe para que todas las
+            opciones del menú tengan la misma firma.
+    """
+    with consola.status("Leyendo procesos..."):
+        procesos = metricas.obtener_procesos_principales()
+    consola.print(presentacion.crear_tabla_procesos(procesos))
+
+
+def exportar_reporte(configuracion: dict) -> None:
+    """Genera un reporte de texto con el estado actual y el historial.
+
+    Args:
+        configuracion (dict): Configuración cargada desde config.json.
+    """
+    with consola.status("Generando reporte..."):
+        medicion = metricas.obtener_metricas()
+        alertas_activas = alertas.evaluar_alertas(
+            medicion, configuracion["umbrales"])
+        resumen = almacenamiento.calcular_resumen(
+            almacenamiento.leer_historial(configuracion["archivo_historial"]))
+        texto = reportes.crear_texto_reporte(
+            medicion, alertas_activas, resumen,
+            metricas.obtener_procesos_principales())
+    try:
+        ruta = reportes.guardar_reporte(texto, almacenamiento.CARPETA_REPORTES)
+    except OSError as error:
+        consola.print(f"[red]No se pudo guardar el reporte: {error}[/]")
+    else:
+        ruta_relativa = os.path.relpath(ruta, almacenamiento.CARPETA_PROYECTO)
+        consola.print(f"[green]Reporte guardado en:[/] {ruta_relativa}")
+
+
 def main() -> None:
     """Carga la configuración y ejecuta el menú hasta que se elija salir."""
-    configuracion, aviso = almacenamiento.cargar_configuracion(
-        RUTA_CONFIGURACION)
+    configuracion, aviso = almacenamiento.cargar_configuracion_del_proyecto()
     if aviso:
         consola.print(f"[yellow]Aviso: {aviso}[/]")
-    configuracion["archivo_historial"] = os.path.join(
-        CARPETA_PROYECTO, configuracion["archivo_historial"])
 
     acciones = {
         "1": ver_estado_actual,
         "2": monitoreo_continuo,
         "3": ver_resumen,
+        "4": ver_procesos,
+        "5": exportar_reporte,
     }
 
     try:
         while True:
             opcion = mostrar_menu()
-            if opcion == "4":
+            if opcion == OPCION_SALIR:
                 break
             acciones[opcion](configuracion)
     except KeyboardInterrupt:
