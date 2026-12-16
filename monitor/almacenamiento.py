@@ -5,6 +5,13 @@ import json
 import os
 from statistics import mean
 
+# Las rutas se arman desde la ubicación de este archivo (__file__) para que
+# el programa funcione igual sin importar desde qué carpeta se lo ejecute.
+CARPETA_PAQUETE = os.path.dirname(os.path.abspath(__file__))
+CARPETA_PROYECTO = os.path.dirname(CARPETA_PAQUETE)
+RUTA_CONFIGURACION = os.path.join(CARPETA_PROYECTO, "config.json")
+CARPETA_REPORTES = os.path.join(CARPETA_PROYECTO, "reportes")
+
 CONFIGURACION_POR_DEFECTO = {
     "umbrales": {"cpu": 80, "memoria": 85, "disco": 90},
     "intervalo_segundos": 5,
@@ -58,6 +65,23 @@ def cargar_configuracion(ruta: str) -> tuple[dict, str | None]:
     return configuracion, None
 
 
+def cargar_configuracion_del_proyecto() -> tuple[dict, str | None]:
+    """Carga config.json del proyecto y completa la ruta del historial.
+
+    La usan tanto la versión de consola como la interfaz gráfica, así
+    las dos leen la misma configuración y escriben el mismo historial.
+
+    Returns:
+        tuple[dict, str | None]: La configuración, con
+        "archivo_historial" convertido en ruta completa, y el aviso de
+        cargar_configuracion() (None si no hubo problemas).
+    """
+    configuracion, aviso = cargar_configuracion(RUTA_CONFIGURACION)
+    configuracion["archivo_historial"] = os.path.join(
+        CARPETA_PROYECTO, configuracion["archivo_historial"])
+    return configuracion, aviso
+
+
 def guardar_en_historial(metricas: dict, alertas: list[str],
                          ruta: str) -> bool:
     """Agrega una fila con las métricas al archivo CSV de historial.
@@ -106,11 +130,30 @@ def leer_historial(ruta: str) -> list[dict]:
         return []
 
 
+def convertir_fila(registro: dict) -> dict[str, float] | None:
+    """Convierte a número los porcentajes de una fila del historial.
+
+    El CSV guarda todo como texto. Si una fila tiene valores no numéricos
+    (por ejemplo, si alguien editó el archivo a mano) se devuelve None
+    para descartarla en lugar de cortar el programa.
+
+    Args:
+        registro (dict): Una fila de leer_historial().
+
+    Returns:
+        dict[str, float] | None: Valor de cada métrica de
+        METRICAS_RESUMEN, o None si la fila es inválida.
+    """
+    try:
+        return {clave: float(registro[clave]) for clave in METRICAS_RESUMEN}
+    except (KeyError, ValueError, TypeError):
+        return None
+
+
 def calcular_resumen(registros: list[dict]) -> dict:
     """Calcula promedio y máximo de cada métrica del historial.
 
-    Las filas con valores no numéricos (por ejemplo, si alguien editó el
-    CSV a mano) se descartan en lugar de cortar el programa.
+    Las filas inválidas se descartan (ver convertir_fila()).
 
     Args:
         registros (list[dict]): Resultado de leer_historial().
@@ -122,10 +165,8 @@ def calcular_resumen(registros: list[dict]) -> dict:
     valores = {clave: [] for clave in METRICAS_RESUMEN}
     con_alertas = 0
     for registro in registros:
-        try:
-            fila = {clave: float(registro[clave])
-                    for clave in METRICAS_RESUMEN}
-        except (KeyError, ValueError, TypeError):
+        fila = convertir_fila(registro)
+        if fila is None:
             continue
         for clave, valor in fila.items():
             valores[clave].append(valor)
@@ -141,3 +182,28 @@ def calcular_resumen(registros: list[dict]) -> dict:
             resumen[clave] = {"promedio": round(mean(lista), 1),
                               "maximo": max(lista)}
     return resumen
+
+
+def obtener_series(registros: list[dict],
+                   cantidad: int) -> dict[str, list[float]]:
+    """Arma la lista de valores de cada métrica para graficarlos.
+
+    Solo se toman las últimas mediciones válidas, porque un gráfico con
+    miles de puntos no se puede leer.
+
+    Args:
+        registros (list[dict]): Resultado de leer_historial().
+        cantidad (int): Máximo de mediciones a devolver (las últimas).
+
+    Returns:
+        dict[str, list[float]]: Por cada métrica de METRICAS_RESUMEN, su
+        lista de valores en orden cronológico.
+    """
+    series = {clave: [] for clave in METRICAS_RESUMEN}
+    for registro in registros:
+        fila = convertir_fila(registro)
+        if fila is None:
+            continue
+        for clave, valor in fila.items():
+            series[clave].append(valor)
+    return {clave: valores[-cantidad:] for clave, valores in series.items()}
