@@ -126,4 +126,4 @@ el historial en una base de datos en vez de un CSV, solo cambia
 
 ## Autor
 
-<Apellido, Nombre> — <Día de cursada>
+Roig Courtis Juan Manuel, cocreado con Claude
